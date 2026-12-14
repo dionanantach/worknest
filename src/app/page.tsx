@@ -1,0 +1,16 @@
+import { cookies } from 'next/headers';
+import { BrandLogo } from '@/components/brand-logo';
+import { vault,sessionCookie } from '@/server/auth/development.mjs';
+import { workspaceView } from '@/lib/workspace-navigation';
+import { LiveWorkspace } from '@/components/live-workspace';
+import { shellPreferences } from '@/server/workspace/shell.mjs';
+import { AuthIllustration } from '@/components/auth-illustration';
+import { LoginForm } from '@/components/login-form';
+export const dynamic='force-dynamic';
+export default async function Page({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}){
+ const query=await searchParams,prefs=await shellPreferences();
+ let store,connected=false,ready=false,calendarGranted=false,accountLabel='';
+ try{store=vault();const id=(await cookies()).get(sessionCookie)?.value,binding=id?await store.authorize(id):null;connected=!!binding;if(binding)accountLabel=(await store.credential(binding))?.value.profile_email??'Akun Google aktif';if(binding&&query.calendar==='connected')calendarGranted=!!(await store.credential(binding))?.value.scope?.split(' ').includes('https://www.googleapis.com/auth/calendar.events.owned');if(binding&&'sql' in store)ready=(await store.sql`SELECT stage FROM pw_control.bindings WHERE binding=${binding}`)[0]?.stage==='ready';}catch{}finally{store?.close();}
+ if(connected&&ready)return <LiveWorkspace initialPreferences={prefs} initialView={query.reauth==='complete'?'account':query.calendar==='connected'?'calendar':workspaceView(query.view)} initialNotice={query.drive==='use-workspace'?'Akun ini sudah menjadi akun workspace. Pilih sumber Workspace dan gunakan Hubungkan seluruh Drive untuk memperluas daftarnya.':query.drive==='source-connected'?'Akun Drive tambahan terhubung. Pilih sumber file di Documents; akun workspace tetap sama.':query.drive==='source-failed'?'Akun Drive tambahan belum terhubung. Sesi workspace tetap aktif; coba lagi dan berikan izin daftar file.':query.drive==='not-granted'?'Izin daftar seluruh Drive belum diberikan. File aplikasi tetap tersedia.':query.calendar==='connected'?(calendarGranted?'Izin Calendar terhubung.':'Izin Calendar belum diberikan. Tasks tetap tersedia.'):query.calendar==='not-granted'?'Izin Calendar belum diberikan. Tasks tetap tersedia.':''}/>;
+ return <main className='workspace login-page' data-accent='worknest'><div className='login-layout'><AuthIllustration/><section className='login-form-panel'><div className='brand'><BrandLogo/></div><h1>Atur hari Anda.</h1><p className='intro'>Rencanakan hari, simpan tugas, dan temukan langkah berikutnya.</p>{connected?<><div className='login-current-account'><span className='muted small'>Akun Google aktif</span><strong className='connection-account-email'>{accountLabel}</strong></div><a className='primary' href='/auth/development'>Lanjutkan setup workspace</a><a className='text-button' href='/auth/development?switch=1'>Ganti akun Google</a></>:<LoginForm/>}<p className='muted small login-permission-copy'>Workspace memakai Google Sheets milik Anda. Akses file Drive terbatas pada file aplikasi; Calendar dihubungkan terpisah.</p><p className='muted small'>Versi uji lokal · hanya akun penguji. <a href='/demo'>Lihat prototype data contoh</a></p></section></div></main>;
+}

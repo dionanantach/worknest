@@ -1,0 +1,2 @@
+import Image from 'next/image';
+export function BrandLogo({compact=false}:{compact?:boolean}){if(compact)return <Image className='brand-logomark' src='/worknest/logo/logomark.svg' width={44} height={44} alt='Worknest'/>;return <span className='brand-full-logo' role='img' aria-label='Worknest'><Image className='brand-logo-light' src='/worknest/logo/horizontal.svg' width={184} height={52} alt=''/><Image className='brand-logo-dark' src='/worknest/logo/horizontal-dark.svg' width={184} height={52} alt=''/></span>;}

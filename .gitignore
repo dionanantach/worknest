@@ -1,0 +1,21 @@
+node_modules/
+.next/
+out/
+test-results/
+playwright-report/
+*.tsbuildinfo
+.env*
+!.env.example
+.DS_Store
+.local-control/
+
+# Source handoff: private/local/generated material
+backups/
+references/
+docs/evidence/
+worknest-brand-kit/preview/
+*.key
+*.pem
+credentials.json
+dist/
+build/

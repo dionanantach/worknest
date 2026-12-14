@@ -1,0 +1,7 @@
+import { NextRequest,NextResponse } from 'next/server';
+import { workspaceContext,readJson,safeError,privateHeaders } from '@/server/workspace/http.mjs';
+import { dateWindow } from '@/server/calendar/validation.mjs';
+import { requireCalendar,mutateCalendar } from '@/server/calendar/service.mjs';
+export const runtime='nodejs';
+export async function GET(request:NextRequest){let context;try{context=await workspaceContext(request);const repo=await requireCalendar(context);const params=request.nextUrl.searchParams;const window=params.has('startDate')?dateWindow(params.get('startDate'),params.get('view')??'agenda',params.get('timeZone'),params.get('weekStart')??'monday'):{from:params.get('from'),to:params.get('to'),timeZone:params.get('timeZone')};const result={...await repo.list({...window,calendarId:params.get('calendarId')??'primary'}),window};return NextResponse.json(result,{headers:privateHeaders});}catch(error){const safe=safeError(error);return NextResponse.json(safe.body,{status:safe.status,headers:privateHeaders});}finally{context?.vault.close();}}
+export async function POST(request:NextRequest){let context;try{context=await workspaceContext(request,{write:true});const result=await mutateCalendar(context,await readJson(request));return NextResponse.json(result,{status:result.status,headers:privateHeaders});}catch(error){const safe=safeError(error);return NextResponse.json(safe.body,{status:safe.status,headers:privateHeaders});}finally{context?.vault.close();}}

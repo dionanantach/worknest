@@ -1,0 +1,18 @@
+import { NeonVault } from '../src/server/control/neon-vault.mjs';
+import { NeonControlStore } from '../src/server/control/neon-store.mjs';
+import { DevelopmentGoogleRepository } from '../src/server/google/development-repository.mjs';
+import { SheetsWorkspaceRepository } from '../src/server/workspace/sheets.mjs';
+import { CalendarRepository } from '../src/server/calendar/repository.mjs';
+import { calendarGrant,calendarConnection,registeredEvent } from '../src/server/calendar/service.mjs';
+import { readFileSync,writeFileSync } from 'node:fs';
+import { createHash,randomUUID } from 'node:crypto';
+import assert from 'node:assert/strict';
+const v=new NeonVault(process.env.CONTROL_DATABASE_URL,JSON.parse(process.env.VAULT_KEYRING),process.env.VAULT_ACTIVE_KEY_VERSION,process.env.SESSION_HASH_SECRET);let session,stage='grant';
+try{
+ const f=JSON.parse(readFileSync('.local-control/06-lifecycle-fixtures.json','utf8')).fixtures.find(f=>f.calendarGranted);assert.equal(await calendarGrant(v,f.binding),true);const p=(await v.sql`SELECT * FROM pw_control.bindings WHERE binding=${f.binding} AND stage='ready' AND environment='local'`)[0],google=new DevelopmentGoogleRepository(v,f.binding),repository=new SheetsWorkspaceRepository(google,p,f.binding),context={vault:v,control:new NeonControlStore(process.env.CONTROL_DATABASE_URL),google,repository,pointer:p,binding:f.binding};
+ stage='no-old-journal';assert.equal((await v.sql`SELECT operation FROM pw_control.external_operations WHERE binding=${f.binding} AND external_id=${f.event.id}`).length,0);
+ stage='positive-source-marker';await registeredEvent(context,f.event.id);const event=await new CalendarRepository(google,'local').get(f.event.id);assert.equal(createHash('sha256').update(JSON.stringify([event.summary,event.description??'',event.start,event.end])).digest('hex'),f.event.hash);
+ stage='primary-setting';const settings=(await repository.readSettings()).state.Settings,versions=Object.fromEntries(settings.map(r=>[r.key,r.version]));if(!JSON.parse(settings.find(r=>r.key==='calendar_enabled').value_json))assert.equal((await calendarConnection(context,true,{operationId:randomUUID(),expectedVersions:versions})).status,200);
+ stage='actual-http-fallback';session=await v.issueSession(f.binding);const response=await fetch('http://127.0.0.1:3000/api/calendar/event?'+new URLSearchParams({eventId:f.event.id}),{headers:{Cookie:'__Host-pw_session='+session}});assert.equal(response.status,200);const dto=await response.json();assert.equal(dto.event.id,f.event.id);const denied=await fetch('http://127.0.0.1:3000/api/calendar/event?eventId=a'+randomUUID().replaceAll('-',''),{headers:{Cookie:'__Host-pw_session='+session}});assert.equal(denied.status,404);
+ writeFileSync('docs/evidence/06-calendar-preservation-live.json',JSON.stringify({status:'PASS_ACTUAL_GOOGLE_CALENDAR_PRESERVATION_AND_SOURCE_MARKER_RECOVERY',actualReconsentOwnedScope:true,oldLocalJournalRemovedByDeletion:true,exactPrimarySourceMarkerProvenance:true,eventSummaryDescriptionStartEndHashUnchanged:true,primaryReenabledThroughCoordinatedSettings:true,actualHttpEventRead200WithoutOldJournal:true,unregisteredSyntheticId404:true,calendarMutations:0,counts:google.counts},null,2));console.log('PASS: actual restored Calendar grant, old event exact content hash preserved, positive source-marker recovery after local journal deletion, HTTP200/unknown404; zero Calendar mutations.');
+}catch(e){console.log('FAIL: Calendar preservation stage',stage,'safe code',e.code==='ERR_ASSERTION'?'ASSERTION':e.code??'DEPENDENCY');process.exitCode=1;}finally{if(session)await v.logout(session);}

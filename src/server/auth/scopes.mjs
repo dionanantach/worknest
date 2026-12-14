@@ -1,0 +1,3 @@
+export const driveMetadataScope='https://www.googleapis.com/auth/drive.metadata.readonly';
+export const driveManageScope='https://www.googleapis.com/auth/drive.metadata';
+export function authorizationScopes({calendar=false,tasks=false,drive=false,driveManage=false}={}){return 'openid email profile https://www.googleapis.com/auth/drive.file'+(calendar?' https://www.googleapis.com/auth/calendar.events.owned https://www.googleapis.com/auth/calendar.events.readonly https://www.googleapis.com/auth/calendar.calendarlist.readonly':'')+(tasks?' https://www.googleapis.com/auth/tasks':'')+(drive?' '+driveMetadataScope:'')+(driveManage?' '+driveManageScope:'');}

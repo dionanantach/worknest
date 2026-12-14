@@ -1,0 +1,4 @@
+export type NotificationPreferences={read:string[];snoozed:Record<string,number>};
+// Compact stable identity only; this hash is not used for authorization.
+export function notificationKey(value:string){if(/^n:[a-f0-9]{16}$/.test(value))return value;let a=2166136261,b=2246822519;for(const c of value){a=Math.imul(a^c.charCodeAt(0),16777619);b=Math.imul(b^c.charCodeAt(0),3266489917);}return 'n:'+(a>>>0).toString(16).padStart(8,'0')+(b>>>0).toString(16).padStart(8,'0');}
+export function notificationPreferences(value:unknown):NotificationPreferences{try{const parsed=typeof value==='string'?JSON.parse(value):null;return parsed&&Array.isArray(parsed.read)&&parsed.snoozed&&typeof parsed.snoozed==='object'?{read:parsed.read.map(notificationKey),snoozed:Object.fromEntries(Object.entries(parsed.snoozed).map(([id,until])=>[notificationKey(id),Number(until)]))}:{read:[],snoozed:{}};}catch{return {read:[],snoozed:{}};}}

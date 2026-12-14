@@ -1,0 +1,3 @@
+import {readFileSync} from 'node:fs';
+import {NeonControlStore} from '../src/server/control/neon-store.mjs';
+const c=new NeonControlStore(process.env.CONTROL_DATABASE_URL);try{for(const statement of readFileSync('src/server/control/neon-drive-connections.sql','utf8').split('-- STATEMENT').map(s=>s.trim()).filter(Boolean))await c.sql.query(statement);for(const statement of readFileSync('src/server/control/neon-lifecycle-functions.sql','utf8').split(/(?=CREATE OR REPLACE FUNCTION)/).map(s=>s.replace(/^--.*$/gm,'').trim()).filter(Boolean))await c.sql.query(statement);console.log('PASS control-only Drive credential pointers and lifecycle guards applied; no productivity schema/data changed.');}catch{console.log('FAIL Drive control schema unavailable');process.exitCode=1;}

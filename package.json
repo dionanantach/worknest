@@ -1,0 +1,50 @@
+{
+  "name": "personal-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1",
+    "build": "next build",
+    "start": "next start --hostname 127.0.0.1",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test:e2e": "playwright test",
+    "test:spike": "node --test spike/*.test.mjs",
+    "verify:originals": "node scripts/verify-originals.mjs",
+    "maintenance:local": "node --env-file=.env.local scripts/development-maintenance.mjs --watch",
+    "push:setup": "node --env-file=.env.local scripts/setup-web-push.mjs",
+    "push:watch": "node --env-file=.env.local scripts/web-push-runner.mjs --watch"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "1.2.2",
+    "@tailwindcss/postcss": "4.3.5",
+    "@tiptap/core": "3.35.1",
+    "@tiptap/extension-task-item": "3.35.1",
+    "@tiptap/extension-task-list": "3.35.1",
+    "@tiptap/pm": "3.35.1",
+    "@tiptap/react": "3.35.1",
+    "@tiptap/starter-kit": "3.35.1",
+    "fflate": "0.8.3",
+    "lucide-react": "1.84.0",
+    "luxon": "3.7.2",
+    "motion": "14.14.0",
+    "next": "16.4.6",
+    "openid-client": "6.9.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "server-only": "0.0.1",
+    "tailwindcss": "4.3.5",
+    "web-push": "4.0.0"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.65.1",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.4.6",
+    "typescript": "6.0.3"
+  }
+}

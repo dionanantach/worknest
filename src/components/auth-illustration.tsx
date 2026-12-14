@@ -1,0 +1,2 @@
+import Image from 'next/image';
+export function AuthIllustration(){return <aside className='auth-illustration' aria-label='Ruang kerja Worknest'><picture><source media='(max-width:767px)' srcSet='/worknest/login/workspace-mobile.webp'/><Image src='/worknest/login/workspace-desktop.webp' fill sizes='(max-width:767px) 100vw, 45vw' alt='' loading='eager' fetchPriority='high'/></picture><div className='auth-illustration-copy'><p>Your space. Your pace.</p><span>Ruang untuk fokus, bertumbuh, dan menjalani hari dengan ritme Anda.</span></div></aside>;}

@@ -1,0 +1,8 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {zipSync,strToU8} from 'fflate';
+import {exportZip} from '../src/server/account/export.mjs';
+import {inspectArchive} from '../src/server/account/archive-inspection.mjs';
+import {coreTables} from '../src/server/workspace/domain.mjs';
+const empty=()=>Object.fromEntries(['Settings',...coreTables].map(key=>[key,[]]));
+test('archive inspection roundtrips official export and reports counts/collisions without payload or restore',()=>{const state=empty(),pointer={workspace:crypto.randomUUID()},zip=exportZip({state},pointer);const report=inspectArchive(zip.bytes,state,pointer);assert.equal(report.sameWorkspace,true);assert.equal(report.readOnly,true);assert.equal(report.restorationAvailable,false);assert.ok(report.counts.every(row=>row.count===0));assert.equal('workspace' in report,false);assert.equal('files' in report,false);});
+test('archive inspector rejects malformed, unknown/path entries, oversized compressed or declared data before inflation',()=>{const pointer={workspace:crypto.randomUUID()},state=empty();assert.throws(()=>inspectArchive(new Uint8Array([1,2,3]),state,pointer),/ARCHIVE_INVALID/);assert.throws(()=>inspectArchive(new Uint8Array(8*1024*1024+1),state,pointer),/ARCHIVE_TOO_LARGE/);assert.throws(()=>inspectArchive(zipSync({'../workspace.json':strToU8('{}')}),state,pointer),/ARCHIVE_INVALID/);const bytes=zipSync({'workspace.json':strToU8('{}'),'manifest.json':strToU8('{}')});for(let i=0;i<bytes.length-46;i++)if(bytes[i]===0x50&&bytes[i+1]===0x4b&&bytes[i+2]===1&&bytes[i+3]===2){new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).setUint32(i+24,100*1024*1024,true);break;}assert.throws(()=>inspectArchive(bytes,state,pointer),/ARCHIVE_INVALID/);});

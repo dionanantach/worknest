@@ -1,0 +1,15 @@
+import { chromium,expect } from '@playwright/test';
+import { NeonVault } from '../src/server/control/neon-vault.mjs';
+import { writeFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+const v=new NeonVault(process.env.CONTROL_DATABASE_URL,JSON.parse(process.env.VAULT_KEYRING),process.env.VAULT_ACTIVE_KEY_VERSION,process.env.SESSION_HASH_SECRET),check=expect.configure({timeout:20000});let browser,session;
+try{
+ const binding=(await v.sql`SELECT binding FROM pw_control.bindings WHERE stage='ready' AND environment='local' ORDER BY binding LIMIT 1`)[0].binding;session=await v.issueSession(binding);
+ browser=await chromium.launch({channel:'chrome',headless:true});const c=await browser.newContext();await c.addCookies([{name:'__Host-pw_session',value:session,domain:'127.0.0.1',path:'/',httpOnly:true,secure:true,sameSite:'Lax'}]);const page=await c.newPage();await page.goto('http://127.0.0.1:3000');await check(page.getByRole('button',{name:'Tambah tugas',exact:true})).toBeVisible();
+ let requests=0,mode='reject';
+ await page.route('**/api/workspace/commands',async route=>{requests++;await route.fulfill({status:mode==='reject'?429:202,contentType:'application/json',body:JSON.stringify(mode==='reject'?{code:'RATE_LIMITED'}:{status:202,code:'WRITE_OUTCOME_UNKNOWN'})});});
+ await page.getByRole('button',{name:'Tambah tugas',exact:true}).click();await page.getByLabel('Judul (wajib)',{exact:true}).fill('Synthetic rejected draft');await page.getByRole('button',{name:'Simpan ke Sheets',exact:true}).click();await check(page.getByRole('dialog')).toBeVisible();await check(page.getByRole('dialog').getByRole('alert')).toBeVisible();assert.equal(await page.getByLabel('Judul (wajib)',{exact:true}).inputValue(),'Synthetic rejected draft');
+ mode='pending';await page.getByRole('button',{name:'Simpan ke Sheets',exact:true}).click();await check(page.getByRole('button',{name:'Simpan ke Sheets',exact:true})).toBeDisabled();assert.equal(requests,2);await page.getByRole('button',{name:'Tutup dialog',exact:true}).click();await check(page.getByRole('button',{name:'Periksa hasil',exact:true})).toBeVisible();await check(page.getByRole('button',{name:'Tambah tugas',exact:true})).toBeDisabled();assert.equal(await page.locator('.live-message').textContent(),'Hasil sedang diperiksa.');
+ writeFileSync('docs/evidence/03-browser-faults.json',JSON.stringify({status:'PASS_UI_SYNTHETIC_DEPENDENCY_FAULTS',baselineUsesActualAuthorizedWorkspace:true,mutationsInterceptedBeforeServer:true,realGoogleWrites:0,definiteFailureKeepsDraftAndOriginalData:true,unknownShowsChecking:true,unknownDisablesSuccessorAndSave:true,requests:2,noGhostSuccess:true},null,2));console.log('PASS: actual UI preserves rejected draft and original data, unknown stays checking and blocks writes; injected HTTP faults, zero Google mutations.');
+}catch(error){console.log('FAIL: browser fault checks safe code',error.code==='ERR_ASSERTION'?'ASSERTION':error.name==='TimeoutError'?'TIMEOUT':'CHECK_FAILED');process.exitCode=1;}
+finally{await browser?.close();if(session)await v.logout(session);}

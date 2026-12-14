@@ -1,0 +1,6 @@
+import {NextRequest,NextResponse} from 'next/server';
+import {workspaceContext,readJson,safeError,privateHeaders} from '@/server/workspace/http.mjs';
+import {validateUuid} from '@/server/schema';
+import {DomainError} from '@/server/workspace/domain.mjs';
+export const runtime='nodejs';
+export async function POST(request:NextRequest){let context;try{context=await workspaceContext(request,{write:true});const input=await readJson(request);if(!validateUuid(input.connectionId)||!validateUuid(input.operationId)||!Number.isSafeInteger(input.expectedVersion)||input.expectedVersion<1)throw new DomainError('VALIDATION',400);try{await context.vault.sql`SELECT pw_control.remove_drive_source(${context.binding},${input.connectionId}::uuid,${input.expectedVersion}::bigint,${input.operationId}::uuid)`;}catch(error){if(String((error as Error).message).includes('DRIVE_CONNECTION_CONFLICT'))throw new DomainError('CONFLICT',409);if(String((error as Error).message).includes('DRIVE_SOURCE_NOT_FOUND'))throw new DomainError('NOT_FOUND',404);throw error;}return NextResponse.json({removed:true},{headers:privateHeaders});}catch(error){const safe=safeError(error);return NextResponse.json(safe.body,{status:safe.status,headers:privateHeaders});}finally{context?.vault.close();}}

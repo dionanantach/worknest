@@ -1,0 +1,7 @@
+// Presence-only scope audit for explicitly configured synthetic test identities. No Google API calls.
+import {readFileSync} from 'node:fs';
+import {NeonVault} from '../src/server/control/neon-vault.mjs';
+import {DevelopmentGoogleRepository} from '../src/server/google/development-repository.mjs';
+import {tasksScope} from '../src/server/google-tasks/model.mjs';
+const vault=new NeonVault(process.env.CONTROL_DATABASE_URL,JSON.parse(process.env.VAULT_KEYRING),process.env.VAULT_ACTIVE_KEY_VERSION,process.env.SESSION_HASH_SECRET);
+try{const ids=[...new Set(JSON.parse(readFileSync('.local-control/06-lifecycle-fixtures.json')).fixtures.map(f=>f.binding))];let granted=0,available=0,grantedBinding=null;for(const id of ids){const credential=await vault.credential(id);if(credential){available++;if(credential.value.scope?.split(' ').includes(tasksScope)){granted++;grantedBinding=id;}}}let apiCheck;const verify=process.argv.includes('--verify-api');if(verify&&grantedBinding){try{const result=await new DevelopmentGoogleRepository(vault,grantedBinding).request('tasks','users/@me/lists?maxResults=1&fields=kind');apiCheck=result.kind==='tasks#taskLists'?'PASS':'UNEXPECTED_METADATA';}catch(error){apiCheck=error.appCode??'DEPENDENCY_UNAVAILABLE';}}console.log(JSON.stringify({apiCheck,configuredSyntheticAccounts:ids.length,credentialPresent:available,tasksGranted:granted,liveGate:granted?'PENDING_PROVIDER_VERIFICATION':'BLOCKED_TASKS_CONSENT',googleApiCalls:verify&&grantedBinding?1:0}));}finally{vault.close();}

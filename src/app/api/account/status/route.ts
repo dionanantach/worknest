@@ -1,0 +1,4 @@
+import { NextRequest,NextResponse } from 'next/server';
+import { workspaceContext,safeError,privateHeaders } from '@/server/workspace/http.mjs';
+export const runtime='nodejs';
+export async function GET(request:NextRequest){let context;try{context=await workspaceContext(request);const row=(await context.vault.sql`SELECT authenticated_at FROM pw_control.sessions WHERE hash=${context.sessionHash}`)[0],age=row?.authenticated_at?Date.now()-Number(row.authenticated_at):null;const credential=await context.vault.credential(context.binding);return NextResponse.json({accountLabel:credential?.value.profile_email??'Akun Google aktif',reauthRequired:age===null||age<0||age>600000,reauthAgeSeconds:age===null?null:Math.floor(age/1000),csrf:context.csrf},{headers:privateHeaders});}catch(error){const safe=safeError(error);return NextResponse.json(safe.body,{status:safe.status,headers:privateHeaders});}finally{context?.vault.close();}}

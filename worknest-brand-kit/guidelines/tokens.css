@@ -1,0 +1,11 @@
+:root {
+  --wn-primary: #4F46E5;
+  --wn-accent: #7C3AED;
+  --wn-lavender: #A78BFA;
+  --wn-soft: #E9E5FF;
+  --wn-surface: #F8F7FF;
+  --wn-text: #19154A;
+  --wn-muted: #625E80;
+  --wn-heading: "Plus Jakarta Sans", sans-serif;
+  --wn-body: Inter, sans-serif;
+}

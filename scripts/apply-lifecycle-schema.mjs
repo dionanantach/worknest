@@ -1,0 +1,3 @@
+import { readFileSync } from 'node:fs';
+import { NeonControlStore } from '../src/server/control/neon-store.mjs';
+try{const control=new NeonControlStore(process.env.CONTROL_DATABASE_URL);const statements=readFileSync('src/server/control/neon-lifecycle-schema.sql','utf8').replace(/^--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean);await control.sql.transaction(statements.map(s=>control.sql.query(s)));console.log('PASS: additive lifecycle/control-only schema applied; no workspace productivity data migrated.');}catch{console.log('FAIL: lifecycle schema provider unavailable.');process.exitCode=1;}

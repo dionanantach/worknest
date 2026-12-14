@@ -1,0 +1,23 @@
+import { chromium,expect } from '@playwright/test';
+import { NeonVault } from '../src/server/control/neon-vault.mjs';
+import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+const v=new NeonVault(process.env.CONTROL_DATABASE_URL,JSON.parse(process.env.VAULT_KEYRING),process.env.VAULT_ACTIVE_KEY_VERSION,process.env.SESSION_HASH_SECRET),sessions=[],base='http://127.0.0.1:3000',check=expect.configure({timeout:25000});let browser,stage='init',release,inspection;
+try{
+ const pointers=await v.sql`SELECT * FROM pw_control.bindings WHERE stage='ready' AND environment='local' ORDER BY binding`;assert.equal(pointers.length,2);for(const p of pointers)sessions.push(await v.issueSession(p.binding));
+ browser=await chromium.launch({channel:'chrome',headless:true});const context=await browser.newContext();const cookie=value=>({name:'__Host-pw_session',value,domain:'127.0.0.1',path:'/',secure:true,httpOnly:true,sameSite:'Lax'});await context.addCookies([cookie(sessions[0])]);const a=await context.newPage();inspection=a;await a.goto(base);await check(a.getByRole('button',{name:'Tambah tugas',exact:true})).toBeVisible();
+ stage='hold-account-a-response';let markHeld;const held=new Promise(r=>markHeld=r),gate=new Promise(r=>release=r);let bodyA,intercepted=false;
+ await a.route('**/api/workspace/data?overview=1',async route=>{if(intercepted)return route.continue();intercepted=true;const response=await route.fetch();bodyA=await response.json();markHeld();await gate;await route.fulfill({response,json:bodyA});});
+ await a.getByRole('button',{name:'Muat ulang workspace'}).click();await held;
+ await a.getByRole('button',{name:'Tambah tugas',exact:true}).click();const draft='Synthetic private draft '+randomUUID();await a.getByLabel('Judul (wajib)',{exact:true}).fill(draft);
+ stage='shared-cookie-switch';await context.addCookies([cookie(sessions[1])]);const b=await context.newPage();await b.goto(base);await check(b.getByRole('button',{name:'Tambah tugas',exact:true})).toBeVisible();
+ // Stop intercepting new B reads while allowing the already captured A response to remain delayed.
+ await check(a.getByRole('dialog')).toHaveCount(0);await check(a.getByRole('button',{name:'Tambah tugas',exact:true})).toBeVisible();
+ release();await a.waitForTimeout(200);assert.equal(await a.locator('input').evaluateAll((inputs,value)=>inputs.some(input=>input.value===value),draft),false);await check(a.getByRole('dialog')).toHaveCount(0);
+ stage='stale-context-write';const response=await context.request.post(base+'/api/workspace/commands',{headers:{Origin:base,'X-CSRF-Token':v.hash(sessions[1]+':workspace'),'X-Workspace-Key':pointers[0].workspace},data:{operationId:randomUUID(),table:'Tasks',action:'create',id:randomUUID(),expectedVersion:0,data:{title:draft}}});assert.equal(response.status(),409);assert.equal((await response.json()).code,'ACCOUNT_CONTEXT_CHANGED');
+ const data=await context.request.get(base+'/api/workspace/data');assert.equal((await data.json()).snapshot.accountKey,pointers[1].workspace);
+ stage='logout-broadcast';await b.goto(base+'/auth/development');await b.getByRole('button',{name:'Logout sesi ini',exact:true}).click();stage='logout-cleared-other-tab';await check(a.getByRole('button',{name:'Tambah tugas',exact:true})).toHaveCount(0);stage='logout-message';await check(a.getByRole('alert').filter({hasText:'Sesi berakhir'})).toBeVisible();stage='logout-api';assert.equal((await context.request.get(base+'/api/workspace/data')).status(),401);
+ writeFileSync('docs/evidence/04-account-switch-browser.json',JSON.stringify({status:'PASS_REAL_REMOTE_SESSION_BROWSER',accounts:2,delayedAccountAReadAfterSwitchIgnored:true,sharedProfileDraftCleared:true,staleWorkspaceHeader409:true,logoutBroadcastClearsOtherTab:true,sessionReplay401:true,credentialsInEvidence:false},null,2));console.log('PASS: real two-account shared-profile switch, delayed response/draft isolation, stale context409 and successful logout broadcast401.');
+}catch(error){if(inspection){console.log('Safe UI state:',JSON.stringify({path:new URL(inspection.url()).pathname,alerts:await inspection.getByRole('alert').allTextContents(),headings:await inspection.locator('h1').allTextContents()}));}console.log('FAIL: account switch stage',stage,'safe code',error.code==='ERR_ASSERTION'?'ASSERTION':error.name==='TimeoutError'?'TIMEOUT':'CHECK_FAILED','line',String(error.stack).split('\n').find(line=>line.includes('account-switch-browser-verify.mjs:'))?.match(/mjs:(\d+):/)?.[1]??'none');process.exitCode=1;}
+finally{release?.();await browser?.close();for(const session of sessions)await v.logout(session);}

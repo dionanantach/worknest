@@ -1,0 +1,30 @@
+import { NeonVault } from '../src/server/control/neon-vault.mjs';
+import { NeonControlStore } from '../src/server/control/neon-store.mjs';
+import { DevelopmentGoogleRepository,GoogleDependencyError } from '../src/server/google/development-repository.mjs';
+import { SheetsWorkspaceRepository } from '../src/server/workspace/sheets.mjs';
+import { calendarGrant,mutateCalendar,completeEventLink } from '../src/server/calendar/service.mjs';
+import { CalendarRepository } from '../src/server/calendar/repository.mjs';
+import { uploadDocument } from '../src/server/documents/service.mjs';
+import { mutateWorkspace } from '../src/server/workspace/service.mjs';
+import { randomUUID,createHash } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+const vault=new NeonVault(process.env.CONTROL_DATABASE_URL,JSON.parse(process.env.VAULT_KEYRING),process.env.VAULT_ACTIVE_KEY_VERSION,process.env.SESSION_HASH_SECRET),control=new NeonControlStore(process.env.CONTROL_DATABASE_URL);
+try{
+ const pointers=await vault.sql`SELECT * FROM pw_control.bindings WHERE stage='ready' AND environment='local'`;let p;for(const candidate of pointers)if(await calendarGrant(vault,candidate.binding))p=candidate;assert.ok(p);
+ const google=new DevelopmentGoogleRepository(vault,p.binding),repository=new SheetsWorkspaceRepository(google,p,p.binding),context={vault,control,google,repository,binding:p.binding,pointer:p},taskId=randomUUID(),documentId=randomUUID();
+ assert.equal((await mutateWorkspace({...context,command:{operationId:randomUUID(),table:'Tasks',action:'create',id:taskId,expectedVersion:0,data:{title:'Synthetic integration saga parent'}}})).status,200);
+ const uploadOp=randomUUID(),bytes=Buffer.from('Synthetic preserved source fixture');assert.equal((await uploadDocument(context,{operationId:uploadOp,documentId,expectedVersion:0,name:'Synthetic preserved source.txt',mime:'text/plain',bytes})).status,200);
+ assert.equal((await mutateWorkspace({...context,command:{operationId:randomUUID(),table:'Relations',action:'create',id:randomUUID(),expectedVersion:0,data:{source_type:'task',source_id:taskId,target_type:'document',target_id:documentId,relation_kind:'attachment'}}})).status,200);
+ const operationId=randomUUID(),command={operationId,action:'create',expectedVersion:0,taskId,expectedTaskVersion:1,data:{summary:'Synthetic event link recovery',allDay:false,startInstant:'2030-01-07T09:00:00Z',endInstant:'2030-01-07T09:30:00Z',timeZone:'UTC'}};
+ const failing={...context,repository:{read:()=>repository.read(),readSettings:()=>repository.readSettings(),commit:async()=>{throw new GoogleDependencyError(403,'POST');}}};
+ const partial=await mutateCalendar(failing,command);assert.equal(partial.status,403);assert.equal(partial.linkPending,true);
+ const j=(await vault.sql`SELECT * FROM pw_control.external_operations WHERE binding=${p.binding} AND operation=${operationId}`)[0];assert.equal(j.stage,'event_link_pending');
+ const calendar=new CalendarRepository(google,'local'),event=await calendar.get(j.external_id);assert.equal(event.extendedProperties.private.pw_operation,operationId);
+ const before=google.counts.writes;assert.equal((await completeEventLink(context,{calendarOperationId:operationId,operationId:randomUUID()})).status,200);assert.equal(google.counts.writes-before,1);
+ const linked=await repository.read();assert.equal(linked.state.Relations.filter(r=>r.source_id===taskId&&r.target_type==='calendar_event'&&!r.deleted_at).length,1);
+ assert.equal((await mutateWorkspace({...context,command:{operationId:randomUUID(),table:'Tasks',action:'delete',id:taskId,expectedVersion:1,data:{}}})).status,200);
+ const file=(await vault.sql`SELECT external_id FROM pw_control.external_operations WHERE binding=${p.binding} AND operation=${uploadOp}`)[0],preservedBytes=await google.request('drive',`files/${file.external_id}?alt=media`,{responseType:'bytes'});assert.equal(createHash('sha256').update(preservedBytes).digest('hex'),createHash('sha256').update(bytes).digest('hex'));
+ assert.equal((await calendar.get(j.external_id)).summary,event.summary);const after=await repository.read();assert.ok(after.state.Tasks.find(t=>t.id===taskId).deleted_at);assert.equal(after.state.Documents.find(d=>d.id===documentId).deleted_at,null);
+ writeFileSync('docs/evidence/04-integration-sagas-live.json',JSON.stringify({status:'PASS_REAL_GOOGLE_INTEGRATION_SAGAS',synthetic:true,actualCalendarCommitThenInjectedSheets403:true,eventLinkOnlyRetryCreatesNoNewEvent:true,retrySheetWrites:1,taskCalendarRelationPersistedOnce:true,taskDocumentRelation:true,taskDeletionPreservesOriginalDriveBytes:true,taskDeletionPreservesCalendarEvent:true,documentMetadataRemains:true,counts:google.counts,filesDeleted:0,eventsDeletedAsCompensation:0},null,2));console.log('PASS: actual Calendar commit+known link failure recovers link only; task deletion preserves linked Drive source bytes and actual Calendar event.');
+}catch(error){console.log('FAIL: integration saga safe code',error.code==='ERR_ASSERTION'?'ASSERTION':error.code??'DEPENDENCY','line',String(error.stack).split('\n').find(line=>line.includes('google-integration-sagas-verify.mjs:'))?.match(/mjs:(\d+):/)?.[1]??'none');process.exitCode=1;}

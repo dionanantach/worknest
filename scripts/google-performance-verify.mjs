@@ -1,0 +1,30 @@
+import { NeonVault } from '../src/server/control/neon-vault.mjs';
+import { randomUUID } from 'node:crypto';
+import { readFileSync,writeFileSync } from 'node:fs';
+import { performance } from 'node:perf_hooks';
+import { setTimeout as delay } from 'node:timers/promises';
+import assert from 'node:assert/strict';
+const vault=new NeonVault(process.env.CONTROL_DATABASE_URL,JSON.parse(process.env.VAULT_KEYRING),process.env.VAULT_ACTIVE_KEY_VERSION,process.env.SESSION_HASH_SECRET),base='http://127.0.0.1:3000',sessions=[],sampleCount=Number(process.argv.find(a=>a.startsWith('--samples='))?.split('=')[1]??30),one=process.argv.includes('--one'),label=process.argv.includes('--baseline')?'baseline':'actual';let stage='init',progress=[];
+const percentile=(a,p)=>[...a].sort((a,b)=>a-b)[Math.ceil(a.length*p)-1];
+try{
+ const baseline=JSON.parse(readFileSync('.local-control/06-lifecycle-fixtures.json','utf8')).fixtures;
+ const selected=one?baseline.filter(f=>f.calendarGranted):baseline,accounts=[];
+ for(const f of selected){const p=(await vault.sql`SELECT * FROM pw_control.bindings WHERE binding=${f.binding} AND stage='ready' AND environment='local'`)[0];assert.ok(p);const accountSessions=[];for(let i=0;i<5;i++){const session=await vault.issueSession(p.binding);sessions.push(session);accountSessions.push(session);}accounts.push({pointer:p,sessions:accountSessions});}
+ const results=[];
+ for(const [index,a]of accounts.entries()){
+  const samples={read:[],write:[]};progress.push({accountOrdinal:index+1,samples});let snapshot,firstRequestMs;
+  const headers=n=>({Cookie:'__Host-pw_session='+a.sessions[n%5],Origin:base,'X-CSRF-Token':vault.hash(a.sessions[n%5]+':workspace'),'X-Workspace-Key':a.pointer.workspace,'Content-Type':'application/json'});
+  for(let n=-1;n<sampleCount;n++){
+   stage='read-account-'+index;const started=performance.now(),response=await fetch(base+'/api/workspace/data?overview=1',{headers:headers(Math.max(0,n)),signal:AbortSignal.timeout(45000)}),bytes=Buffer.from(await response.arrayBuffer()),elapsed=performance.now()-started;assert.equal(response.status,200);snapshot=JSON.parse(bytes).snapshot;assert.ok(snapshot.Tasks.filter(t=>t.title.startsWith('PERF SYNTHETIC ')).length>=1000);
+   const metrics={ms:elapsed,googleReads:Number(response.headers.get('x-pw-google-reads')),googleWrites:Number(response.headers.get('x-pw-google-writes')),googleResponseBytes:Number(response.headers.get('x-pw-google-response-bytes')),responseBytes:bytes.length,queueWaitMs:Number(response.headers.get('x-pw-queue-wait-ms'))};
+   if(n<0){firstRequestMs=elapsed;continue;}samples.read.push(metrics);
+   stage='write-account-'+index;const target=snapshot.Tasks.find(t=>!t.deleted_at&&t.title.startsWith('PERF SYNTHETIC ')),command={operationId:randomUUID(),table:'Tasks',action:'update',id:target.id,expectedVersion:target.version,data:{description:'Synthetic performance update '+n}},begin=performance.now(),write=await fetch(base+'/api/workspace/commands',{method:'POST',headers:headers(n),body:JSON.stringify(command),signal:AbortSignal.timeout(45000)}),body=Buffer.from(await write.arrayBuffer()),duration=performance.now()-begin;assert.equal(write.status,200);const result=JSON.parse(body);assert.equal(result.resultingVersion,target.version+1);assert.equal(result.snapshot.Tasks.find(t=>t.id===target.id).description,command.data.description);
+   samples.write.push({ms:duration,googleReads:Number(write.headers.get('x-pw-google-reads')),googleWrites:Number(write.headers.get('x-pw-google-writes')),googleResponseBytes:Number(write.headers.get('x-pw-google-response-bytes')),googleRequestBytes:Number(write.headers.get('x-pw-google-request-bytes')),responseBytes:body.length,queueWaitMs:Number(write.headers.get('x-pw-queue-wait-ms')),admissionMs:Number(write.headers.get('x-pw-admission-ms'))});
+   if(n%5===4)console.log('Measured actual Google samples:',index+1,n+1,'/',sampleCount);await delay(Math.max(300,4700-(performance.now()-started)));
+  }
+  const summary=Object.fromEntries(Object.entries(samples).map(([kind,values])=>[kind,{samples:values.length,p50Ms:percentile(values.map(v=>v.ms),.5),p95Ms:percentile(values.map(v=>v.ms),.95),maxGoogleReads:Math.max(...values.map(v=>v.googleReads)),maxGoogleWrites:Math.max(...values.map(v=>v.googleWrites)),p95QueueWaitMs:percentile(values.map(v=>v.queueWaitMs),.95),maxResponseBytes:Math.max(...values.map(v=>v.responseBytes))}]));
+  results.push({accountOrdinal:index+1,activeSessions:5,firstRequestMs,fixtureCounts:Object.fromEntries(['Projects','Tasks','Notes','Documents'].map(t=>[t,snapshot[t].length])),summary,samples});
+ }
+ const passed=results.every(r=>r.summary.read.p95Ms<=2500&&r.summary.write.p95Ms<=4000&&r.summary.read.maxGoogleReads<=3&&r.summary.write.maxGoogleReads<=2&&r.summary.write.maxGoogleWrites===1);
+ writeFileSync(`docs/evidence/06-performance-${label}.json`,JSON.stringify({status:passed?'PASS_MEASURED_AVAILABLE_ACCOUNTS':'TARGETS_FAIL',actualGoogleAccounts:accounts.length,activeRealSessions:sessions.length,samplesPerAccountPerAction:sampleCount,environment:'Local Next dev Node24 + Neon Free AWS Singapore + actual Google Sheets; no Vercel deployment.',firstRequestIsNotHostColdStart:true,accountCoverageDecision:'D15: owner explicitly accepts two actual Google accounts/ten sessions for local gate; five-account capacity is not claimed.',results},null,2));console.log(passed?'PASS: measured available-account HTTP read/write budgets.':'FAIL: measured HTTP budgets exceeded; see redacted samples.');if(!passed)process.exitCode=1;
+}catch(e){console.log('FAIL: performance stage',stage,'safe code',e.code==='ERR_ASSERTION'?'ASSERTION':e.name==='TimeoutError'?'TIMEOUT':'DEPENDENCY','httpStatus',Number.isInteger(e.actual)&&e.actual>=400&&e.actual<=599?e.actual:'none');writeFileSync(`docs/evidence/06-performance-${label}-interrupted.json`,JSON.stringify({status:'FAILED_INCOMPLETE_RUN',stage,httpStatus:Number.isInteger(e.actual)&&e.actual>=400&&e.actual<=599?e.actual:null,progress},null,2));process.exitCode=1;}finally{for(const session of sessions)await vault.logout(session);}

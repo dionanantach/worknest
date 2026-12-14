@@ -1,0 +1,6 @@
+import {NextRequest,NextResponse} from 'next/server';
+import {workspaceContext,safeError,privateHeaders,readJson} from '@/server/workspace/http.mjs';
+import {inspectDriveFile,mutateDriveFile} from '@/server/documents/file-actions.mjs';
+export const runtime='nodejs';
+export async function GET(request:NextRequest){let context;try{context=await workspaceContext(request);return NextResponse.json(await inspectDriveFile(context,request.nextUrl.searchParams.get('source')??'workspace',request.nextUrl.searchParams.get('fileId')),{headers:privateHeaders});}catch(error){const safe=safeError(error);return NextResponse.json(safe.body,{status:safe.status,headers:privateHeaders});}finally{context?.vault.close();}}
+export async function POST(request:NextRequest){let context;try{context=await workspaceContext(request,{write:true});const result=await mutateDriveFile(context,await readJson(request,4096));return NextResponse.json(result,{status:result.status,headers:privateHeaders});}catch(error){const safe=safeError(error);return NextResponse.json(safe.body,{status:safe.status,headers:privateHeaders});}finally{context?.vault.close();}}

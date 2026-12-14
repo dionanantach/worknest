@@ -1,0 +1,42 @@
+import { NeonVault } from '../src/server/control/neon-vault.mjs';
+import { NeonControlStore } from '../src/server/control/neon-store.mjs';
+import { DevelopmentGoogleRepository } from '../src/server/google/development-repository.mjs';
+import { SheetsWorkspaceRepository } from '../src/server/workspace/sheets.mjs';
+import { calendarGrant,calendarConnection,requireCalendar,mutateCalendar } from '../src/server/calendar/service.mjs';
+import { CalendarRepository } from '../src/server/calendar/repository.mjs';
+import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
+import assert from 'node:assert/strict';
+const vault=new NeonVault(process.env.CONTROL_DATABASE_URL,JSON.parse(process.env.VAULT_KEYRING),process.env.VAULT_ACTIVE_KEY_VERSION,process.env.SESSION_HASH_SECRET),control=new NeonControlStore(process.env.CONTROL_DATABASE_URL);
+try{
+ const pointers=await vault.sql`SELECT * FROM pw_control.bindings WHERE stage='ready' AND environment='local' ORDER BY binding`,granted=[];for(const p of pointers)if(await calendarGrant(vault,p.binding))granted.push(p);assert.equal(granted.length,1);
+ const p=granted[0],google=new DevelopmentGoogleRepository(vault,p.binding),repository=new SheetsWorkspaceRepository(google,p,p.binding),context={vault,control,google,repository,binding:p.binding,pointer:p},calendar=new CalendarRepository(google,'local');
+ const connect=async(enabled)=>{const rows=(await repository.readSettings()).state.Settings,expectedVersions=Object.fromEntries(rows.map(r=>[r.key,r.version]));return calendarConnection(context,enabled,{operationId:randomUUID(),expectedVersions});};
+ assert.equal((await connect(true)).status,200);
+ const from='2030-01-01T00:00:00Z',to='2030-01-10T00:00:00Z',events=[];
+ const data={summary:'Synthetic Calendar verification',description:'Development fixture only',allDay:false,startLocal:'2030-01-02T09:00',endLocal:'2030-01-02T09:30',timeZone:'Asia/Makassar'};
+ const create={operationId:randomUUID(),action:'create',expectedVersion:0,data},created=await mutateCalendar(context,create);assert.equal(created.status,200);events.push(created.eventId);
+ const replay=await mutateCalendar(context,create);assert.equal(replay.replayed,true);assert.equal(replay.eventId,created.eventId);
+ const initial=await calendar.get(created.eventId);assert.equal(initial.summary,data.summary);assert.equal(initial.extendedProperties.private.pw_operation,create.operationId);
+ // External Google API mutation bypasses app route and is observed after source refresh.
+ const external=await calendar.update(initial.id,{summary:'Synthetic external Calendar change'},initial.etag);
+ const list=await calendar.list({from,to,timeZone:'Asia/Makassar',pageSize:1});assert.ok(list.events.some(e=>e.id===initial.id&&e.summary==='Synthetic external Calendar change'));
+ await assert.rejects(()=>mutateCalendar(context,{operationId:randomUUID(),action:'update',eventId:initial.id,expectedEtag:initial.etag,data:{...data,summary:'must not overwrite'}}),e=>e.status===412);
+ assert.equal((await calendar.get(initial.id)).summary,'Synthetic external Calendar change');
+ const updated=await mutateCalendar(context,{operationId:randomUUID(),action:'update',eventId:initial.id,expectedEtag:external.etag,data:{...data,summary:'Synthetic app Calendar edit'}});assert.equal(updated.status,200);
+ const day=await mutateCalendar(context,{operationId:randomUUID(),action:'create',expectedVersion:0,data:{summary:'Synthetic all-day fixture',allDay:true,startDate:'2030-01-03',endDate:'2030-01-04'}});assert.equal(day.status,200);events.push(day.eventId);const dayRead=await calendar.get(day.eventId);assert.equal(dayRead.start.date,'2030-01-03');assert.equal(dayRead.end.date,'2030-01-04');
+ const recurringId='b'+randomUUID().replaceAll('-',''),recurring=await google.request('calendar','calendars/primary/events?sendUpdates=none',{method:'POST',body:{id:recurringId,summary:'Synthetic recurring read fixture',start:{dateTime:'2030-01-05T10:00:00Z',timeZone:'UTC'},end:{dateTime:'2030-01-05T10:30:00Z',timeZone:'UTC'},recurrence:['RRULE:FREQ=DAILY;COUNT=2'],extendedProperties:{private:{pw_app:'personal-workspace',pw_env:'local',pw_operation:randomUUID()}}}});assert.equal(recurring.id,recurringId);
+ const paginated=await calendar.list({from,to,timeZone:'UTC',pageSize:1});const recurringEvents=paginated.events.filter(e=>e.recurring);assert.ok(recurringEvents.length>=2);assert.ok(recurringEvents.every(e=>!e.supported));
+ await assert.rejects(()=>mutateCalendar(context,{operationId:randomUUID(),action:'delete',eventId:recurringId,expectedEtag:recurring.etag}),e=>['CALENDAR_EVENT_READ_ONLY','EVENT_UNAVAILABLE'].includes(e.code));
+ await assert.rejects(()=>mutateCalendar(context,{operationId:randomUUID(),action:'delete',eventId:initial.id,expectedEtag:initial.etag}),e=>e.status===412);
+ assert.equal((await mutateCalendar(context,{operationId:randomUUID(),action:'delete',eventId:initial.id,expectedEtag:updated.event.etag})).status,200);
+ let deleted=false;try{deleted=(await calendar.get(initial.id)).status==='cancelled';}catch(e){deleted=[404,410].includes(e.httpStatus);}assert.equal(deleted,true);
+ assert.equal((await connect(false)).status,200);await assert.rejects(()=>requireCalendar(context),e=>e.code==='CALENDAR_DISABLED');assert.ok((await repository.read()).state.Tasks);
+ assert.equal((await connect(true)).status,200);
+ const other=pointers.find(row=>row.binding!==p.binding),otherGoogle=new DevelopmentGoogleRepository(vault,other.binding),otherContext={vault,control,google:otherGoogle,repository:new SheetsWorkspaceRepository(otherGoogle,other,other.binding),binding:other.binding,pointer:other};
+ await assert.rejects(()=>requireCalendar(otherContext),e=>e.code==='CALENDAR_NOT_CONNECTED');assert.ok((await otherContext.repository.read()).state.Tasks);
+ await delay(500);
+ writeFileSync('docs/evidence/04-calendar-live.json',JSON.stringify({status:'PASS_REAL_GOOGLE_CALENDAR_SUBSET',grantedAccounts:1,nonGrantedAccounts:1,createOnGooglePrimaryVerified:true,stableIdReplay:true,externalGoogleApiChangeRefetched:true,staleUpdateAndDelete412:true,knownCurrentEditDelete:true,allDayExclusiveEndPreserved:true,actualRecurringInstancesReadOnly:true,actualPaginationPageSize1:true,calendarDisabledAndNonGrantedCoreStillAvailable:true,unrelatedCalendarEventsRead:0,developmentListUsesAppMarkers:true,counts:google.counts,limits:'External change through Google API, not native Google Calendar UI. Calendar provider revocation fault/UI integration still to verify; API scope grant actual.'},null,2));
+ console.log('PASS: actual Google primary create/replay/external-refresh/edit/delete/412, exclusive all-day, recurring read-only pagination, optional disable/denied account with core intact.');
+}catch(error){console.log('FAIL: real Calendar checks safe code',error.code==='ERR_ASSERTION'?'ASSERTION':error.code??'DEPENDENCY','line',String(error.stack).split('\n').find(line=>line.includes('google-calendar-verify.mjs:'))?.match(/mjs:(\d+):/)?.[1]??'none');process.exitCode=1;}
