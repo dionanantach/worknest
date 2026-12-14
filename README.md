@@ -1,51 +1,64 @@
-# Worknest — Personal Workspace
+# Worknest
 
-Source code aplikasi workspace personal untuk review pembimbing. Snapshot handoff: 14 Desember 2026 (Asia/Makassar). Ini versi Next.js, berbeda dari repo lama `personal-workspace-pwa` berbasis Google Apps Script.
+Worknest adalah aplikasi workspace pribadi untuk mengelola tugas, proyek, catatan, dokumen, dan agenda dalam satu tempat. Data produktivitas disimpan di Google Sheets milik masing-masing pengguna. File disimpan di Google Drive, sedangkan agenda terhubung ke Google Calendar.
 
-## Menjalankan demo tanpa kredensial
+## Fitur
 
-Prasyarat: Node.js 24 LTS dan npm.
+- Tugas dan proyek, tampilan papan atau daftar, tenggat, dan tugas berulang.
+- Fokus harian, log pekerjaan, refleksi, dan ringkasan mingguan.
+- Catatan dengan editor teks serta tautan ke proyek dan dokumen.
+- Penjelajah Drive, unggah file, dan akses cepat ke file atau folder.
+- Integrasi opsional Google Calendar dan Google Tasks.
+- Tema terang/gelap, tampilan mobile, dan notifikasi tenggat.
+
+## Teknologi
+
+Next.js, React, TypeScript, Tailwind CSS, Lucide, dan Motion. Autentikasi menggunakan Google OAuth. Neon menyimpan sesi, kredensial terenkripsi, dan koordinasi operasi server; data tugas dan catatan tetap di Google Sheets.
+
+## Menjalankan lokal
+
+Gunakan Node.js 24 LTS dan npm.
 
 ```bash
+git clone https://github.com/dionanantach/worknest.git
+cd worknest
 npm ci
 npm run dev
 ```
 
-Buka **http://127.0.0.1:3000/demo**. Demo memakai data contoh di memori tab; perubahan bukan data Google yang persisten. Tidak perlu membuat `.env.local` untuk demo. Halaman `/` adalah login integrasi development dan memerlukan konfigurasi terpisah.
+Buka **http://127.0.0.1:3000/demo** untuk mencoba aplikasi dengan data contoh. Demo tidak memerlukan kredensial. Perubahannya hilang saat halaman dimuat ulang.
 
-## Isi source
+Halaman utama di **http://127.0.0.1:3000** menggunakan login Google dan membutuhkan konfigurasi integrasi.
 
-- `src/app`: halaman, route API, stylesheet, manifest.
-- `src/components`, `src/lib`, `src/config`: antarmuka, helper, konfigurasi produk.
-- `src/server`: autentikasi server, validator, repository Google, koordinasi write, ekspor/lifecycle dan SQL kontrol.
-- `public`, `src/assets`, `worknest-brand-kit`: aset aplikasi dan lisensi font; preview desain internal dikecualikan.
-- `spike`, `tests`, `scripts`: unit/fault tests, Playwright dan alat development/integrasi.
-- `docs`, `prompts`: spesifikasi, keputusan, laporan fase dan konteks implementasi.
+## Konfigurasi Google
 
-## Pemeriksaan lokal
+Salin `.env.example` menjadi `.env.local`, lalu isi konfigurasi server untuk Google OAuth, Neon, dan kunci enkripsi. Kredensial tidak disertakan dalam repo.
+
+Callback OAuth lokal: `http://127.0.0.1:3000/api/auth/callback`. Akun penguji dan Google APIs perlu dikonfigurasi di project Google Cloud yang digunakan. SQL untuk penyimpanan kontrol tersedia di `src/server/control/`.
+
+Setup integrasi masih dilakukan manual. Beberapa script di `scripts/` ditujukan untuk migrasi dan pengujian akun development; periksa isinya sebelum menjalankannya.
+
+## Pengujian
 
 ```bash
 npm run typecheck
 npm run lint
 npm run test:spike
 npm run build
-npm run start
 ```
 
-`test:spike` menggunakan fixture sintetis; satu harness membutuhkan izin listen di loopback. Untuk browser regression: pasang Google Chrome, jalankan build, lalu `npm run test:e2e`. Hasil uji yang benar-benar dijalankan untuk handoff dicatat di [laporan handoff](docs/SOURCE_HANDOFF.md).
+Untuk pengujian browser, pasang Google Chrome lalu jalankan `npm run test:e2e` setelah build. Tes memakai data contoh. Hasil pemeriksaan terakhir tersedia di [catatan pengujian source](docs/SOURCE_HANDOFF.md).
 
-## Integrasi Google
+## Status
 
-Demo di atas adalah jalur tercepat untuk review. Fitur asli memerlukan Google OAuth client development, akun penguji berizin, Google APIs, Neon untuk kontrol minimal, serta kunci enkripsi/sesi server milik lingkungan penguji. Nama variabel tersedia di `.env.example`; isi privat disimpan hanya di `.env.local` yang diabaikan Git. Jangan memakai atau meminta token/sesi akun pengembang.
+Aplikasi masih dalam pengembangan dan belum di-deploy. Target hosting berikutnya adalah Cloudflare. Konfigurasi production dan pengujian pada hosting belum selesai. Pengingat latar belakang saat ini membutuhkan proses lokal yang tetap berjalan.
 
-Runtime autentikasi saat ini dibatasi development lokal (`APP_ENV=local`, host `127.0.0.1`/`localhost`, `CONTROL_PROVIDER=neon-development`). Callback lokal: `http://127.0.0.1:3000/api/auth/callback`. Source SQL kontrol ada di `src/server/control/`. Setup integrasi baru belum diuji dari nol sebagai one-command installer; jangan menjalankan seluruh script secara massal. Sejumlah script melakukan migrasi, provisioning, reset, atau pengujian lifecycle pada akun sintetis yang dikonfigurasi.
+## Dokumentasi
 
-Google Sheets tetap DB utama produktivitas per akun; Drive menyimpan file; Calendar sumber agenda; Google Tasks opsional. Neon menyimpan sesi, kredensial terenkripsi, pointer dan koordinasi, bukan salinan Notes/Tasks. Google token hanya di server.
+- [Arsitektur](docs/ARCHITECTURE.md)
+- [Struktur data](docs/DATABASE_SCHEMA.md)
+- [Keamanan dan pengelolaan data](docs/SECURITY.md)
+- [Keputusan proyek](docs/DECISIONS.md)
+- [Laporan fase](docs/phase-reports/)
 
-## Batas distribusi dan status
-
-Kredensial, sesi lokal, backup, hasil build, data akun dan screenshot evidence tidak disertakan. Referensi visual pihak ketiga di `references/` juga tidak didistribusikan; tautan sumber tetap ada di dokumentasi. Karena berkas audit referensi internal tidak ikut, `npm run verify:originals` bukan pemeriksaan yang dapat direproduksi dari paket ini. Script-nya dipertahankan sebagai source historis.
-
-Ini handoff source untuk review, bukan deployment atau klaim production-ready. Hosting HTTPS, konfigurasi production, uji multi-instance host dan notifikasi perangkat nyata masih memiliki batas yang tercatat di laporan fase. Banyak dokumen memuat status historis; baca [DECISIONS](docs/DECISIONS.md), laporan fase terbaru, dan [SOURCE_HANDOFF](docs/SOURCE_HANDOFF.md). [README asli](docs/README-original.md) disimpan untuk konteks historis; tautan relatifnya mengikuti lokasi asal.
-
-Repo privat: akses pembimbing perlu undangan akun GitHub dari pemilik. Tidak ada collaborator yang ditambahkan otomatis. Tidak ada lisensi redistribusi umum atau hak atas referensi pihak ketiga yang diberikan oleh handoff ini.
+Kredensial, data akun, backup lokal, dan referensi desain pihak ketiga tidak disertakan. Beberapa tautan evidence pada dokumen lama merujuk ke berkas pengujian internal yang tidak dipublikasikan.

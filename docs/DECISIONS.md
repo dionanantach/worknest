@@ -545,3 +545,12 @@ Koreksi pengguna atas D84: nama folder harus tetap di bawah ilustrasi. Mobile la
 ## D86 FINAL — Handoff source GitHub privat — 14 Desember 2026
 
 Pengguna secara eksplisit meminta source penuh diunggah ke GitHub untuk pembimbing. Izin terbatas pada repo privat terpisah `worknest`, branch pengembangan `dev`; tidak mengubah repo lama berbasis Apps Script, tidak deployment/public sharing/collaborator otomatis. Snapshot terpisah mempertahankan seluruh source aplikasi, SQL, test dan tooling; kredensial, sesi, backup, build, screenshot evidence dan referensi visual pihak ketiga dikecualikan. README handoff menjelaskan demo dan batas konfigurasi integrasi. Lockfile snapshot memperbaiki satu dependensi transitif minimatch untuk gate keamanan; source aplikasi dan folder kerja asal tidak diubah. Lihat SOURCE_HANDOFF.md.
+
+
+## D87 FINAL — Target hosting Cloudflare — 14 Desember 2026
+
+Pengguna memilih Cloudflare untuk hosting berikutnya, menggantikan target Vercel dalam dokumen lama. Deployment belum diminta saat keputusan ini dibuat. Adaptasi runtime Next.js, OAuth/callback, secrets, koordinasi multi-instance dan scheduler harus diuji pada Cloudflare sebelum deployment dinyatakan selesai; bukti lokal atau Vercel historis tidak menggantikannya. Sheets sebagai DB utama dan kontrak server-only tokens tetap.
+
+## D88 FINAL — README dan akses source publik — 14 Desember 2026
+
+Pembimbing mendapat Not Found karena repo privat. Setelah ditawari mempertahankan privat dengan undangan atau membuka repo, pengguna memilih mengubah repo menjadi publik. Izin berlaku untuk source repo worknest setelah audit ulang file dan riwayat commit; tidak memberi izin deployment, publikasi data Google, secrets atau referensi screenshot pihak ketiga. README ditulis ulang sebagai pengantar proyek, fitur, cara clone/run/demo, konfigurasi integrasi, perintah tes dan status hosting. Dokumen handoff privat tetap sebagai histori; keputusan ini memperbarui visibilitasnya.
